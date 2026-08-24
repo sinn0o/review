@@ -264,6 +264,11 @@
       label.appendChild(strong);
       label.appendChild(document.createTextNode('님'));
 
+      const myPageLink = document.createElement('a');
+      myPageLink.href = 'mypage.html';
+      myPageLink.className = 'font-medium text-blueberry hover:text-cocoa transition-colors duration-200 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 focus-visible:ring-offset-cream';
+      myPageLink.textContent = '마이페이지';
+
       const logoutBtn = document.createElement('button');
       logoutBtn.type = 'button';
       logoutBtn.className = 'font-medium text-blueberry hover:text-cocoa transition-colors duration-200 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 focus-visible:ring-offset-cream';
@@ -274,6 +279,7 @@
       });
 
       wrap.appendChild(label);
+      wrap.appendChild(myPageLink);
       wrap.appendChild(logoutBtn);
       el.appendChild(wrap);
     } else {
