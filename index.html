@@ -640,7 +640,10 @@
   // ============================================================
   // v3: rank(TOP 배지)를 다시 뺐다 — v2 캐시에 남아있는 배지가 곧바로
   // 사라지도록 키를 다시 바꿔 강제로 새로 받아오게 한다.
-  const PERSONALIZED_CACHE_PREFIX = 'mb_personalized_places_v3:';
+  // v4: search.html/mypage.html이 담기·취소·삭제 시 이 캐시를 지우지 않던
+  // 버그를 고쳤다 — 그 전에 이미 저장된 v3 캐시는 (버그가 있던 시절 계산된
+  // 걸 수도 있으니) 남겨두지 않고 키를 바꿔 전부 새로 계산하게 한다.
+  const PERSONALIZED_CACHE_PREFIX = 'mb_personalized_places_v4:';
   const PERSONALIZED_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
   function getCachedPersonalized(userId){
