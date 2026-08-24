@@ -66,6 +66,7 @@
   //  Escape/배경 클릭/닫기 버튼으로 닫기)
   // ============================================================
   let overlay, modal, form, emailInput, passwordInput, errorBox, errorText, signInBtn, signUpBtn;
+  let noticeBox, noticeText;
   let modalLastFocused = null;
   let modalReady = false;
 
@@ -82,6 +83,10 @@
           </button>
           <h2 id="mb-auth-title" class="font-title font-bold text-xl text-cocoa mb-1 pr-8">로그인</h2>
           <p class="text-sm text-bark mb-6">이메일과 비밀번호로 로그인하거나 새 계정을 만드세요.</p>
+          <p id="mb-auth-notice" class="hidden items-start gap-1.5 text-sm text-cocoa bg-ivory rounded-control px-3 py-2 mb-4">
+            <i data-lucide="lock" class="w-4 h-4 text-blueberry/70 flex-shrink-0 mt-0.5" aria-hidden="true"></i>
+            <span id="mb-auth-notice-text"></span>
+          </p>
           <form id="mb-auth-form" class="flex flex-col gap-3" novalidate>
             <div>
               <label for="mb-auth-email" class="sr-only">이메일</label>
@@ -112,6 +117,8 @@
     passwordInput = document.getElementById('mb-auth-password');
     errorBox = document.getElementById('mb-auth-error');
     errorText = document.getElementById('mb-auth-error-text');
+    noticeBox = document.getElementById('mb-auth-notice');
+    noticeText = document.getElementById('mb-auth-notice-text');
     signInBtn = document.getElementById('mb-auth-signin');
     signUpBtn = document.getElementById('mb-auth-signup');
 
@@ -143,6 +150,20 @@
     errorBox.classList.add('flex');
   }
 
+  // "담기" 버튼처럼 로그인이 전제조건인 다른 기능이 이 모달을 띄울 때
+  // 맥락을 알려주기 위한 안내 문구 — 기본은 숨김이며, 인자 없이 열면
+  // (헤더 로그인 버튼 등 기존 호출부) 전혀 노출되지 않는다.
+  function hideNotice() {
+    noticeBox.classList.add('hidden');
+    noticeBox.classList.remove('flex');
+  }
+
+  function showNotice(message) {
+    noticeText.textContent = message;
+    noticeBox.classList.remove('hidden');
+    noticeBox.classList.add('flex');
+  }
+
   function setBusy(busy) {
     signInBtn.disabled = busy;
     signUpBtn.disabled = busy;
@@ -152,9 +173,10 @@
     if (e.key === 'Escape') closeAuthModal();
   }
 
-  function openAuthModal() {
+  function openAuthModal(message) {
     ensureModal();
     hideError();
+    if (message) showNotice(message); else hideNotice();
     form.reset();
     modalLastFocused = document.activeElement;
     overlay.classList.remove('hidden');
@@ -259,7 +281,7 @@
       loginBtn.type = 'button';
       loginBtn.className = 'inline-flex items-center h-9 px-4 rounded-control border border-wheat/60 text-sm font-medium text-cocoa hover:border-honey hover:bg-honey-soft/40 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 focus-visible:ring-offset-cream';
       loginBtn.textContent = '로그인';
-      loginBtn.addEventListener('click', openAuthModal);
+      loginBtn.addEventListener('click', () => openAuthModal()); // 클릭 이벤트 객체가 message로 흘러들어가지 않도록
       el.appendChild(loginBtn);
     }
   }
@@ -284,6 +306,6 @@
     getSession: async () => (await client.auth.getSession()).data.session,
     onChange: (callback) => client.auth.onAuthStateChange((_event, session) => callback(session ? session.user : null)),
     signOut: () => client.auth.signOut(),
-    openLoginModal: () => openAuthModal(),
+    openLoginModal: (message) => openAuthModal(message),
   };
 })();

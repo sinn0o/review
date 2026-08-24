@@ -284,6 +284,10 @@
   let isEnd = true;
   let lastRequest = null; // 다음 페이지 요청 시 재사용
 
+  // 로그인한 사용자가 담은 가게의 kakao_place_id 집합(문자열) — 담기 버튼 상태 표시용.
+  // 비로그인이거나 아직 못 불러왔으면 빈 Set. refreshSavedPlaceIds()가 채운다.
+  let savedPlaceIds = new Set();
+
   const searchForm = document.getElementById('search-form');
   const searchInput = document.getElementById('search-input');
   const chipContainer = document.getElementById('category-chips');
@@ -625,6 +629,48 @@
   }
 
   // ============================================================
+  // 담기 기능 — Supabase saved_places 테이블 연동 (로드맵 4번)
+  // ------------------------------------------------------------
+  // 로그인 여부·담은 목록은 window.MatbabAuth(js/auth.js)를 통해서만 다룬다.
+  // savedPlaceIds는 "현재 로그인한 사용자가 담은 가게" 캐시 하나뿐이라,
+  // 로그인/로그아웃이 일어나면 통째로 다시 채우고 화면의 모든 담기 버튼을
+  // 다시 동기화한다(개별 카드마다 서버에 물어보지 않는다).
+  // ============================================================
+  function applySaveButtonVisual(btn, saved){
+    btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+    btn.setAttribute('aria-label', saved ? '담김 취소' : '담기');
+    btn.classList.toggle('bg-honey-soft', saved);
+    btn.classList.toggle('text-cocoa', saved);
+    btn.classList.toggle('bg-cream', !saved);
+    btn.classList.toggle('text-bark', !saved);
+  }
+
+  function syncAllSaveButtons(){
+    resultGrid.querySelectorAll('[data-save-toggle]').forEach((btn) => {
+      applySaveButtonVisual(btn, savedPlaceIds.has(btn.dataset.placeId));
+    });
+  }
+
+  async function refreshSavedPlaceIds(){
+    try {
+      const user = await window.MatbabAuth.getUser();
+      if (!user) {
+        savedPlaceIds = new Set();
+      } else {
+        const { data, error } = await window.MatbabAuth.client
+          .from('saved_places')
+          .select('kakao_place_id')
+          .eq('user_id', user.id);
+        if (error) throw error;
+        savedPlaceIds = new Set((data || []).map((row) => row.kakao_place_id));
+      }
+    } catch (err) {
+      console.error('담은 가게 목록을 불러오지 못했어요', err);
+    }
+    syncAllSaveButtons();
+  }
+
+  // ============================================================
   // 검색 결과 카드 렌더링 (데이터 우선 렌더링 — createElement/템플릿 문자열)
   // 카카오 API에는 별점/리뷰수가 없으므로 실제 필드만 사용:
   // place_name, category_name, road_address_name/address_name, phone, place_url
@@ -643,8 +689,13 @@
     const category = (place.category_name || '').split(' > ').pop() || '카테고리 정보 없음';
     card.setAttribute('aria-label', `${place.place_name || '이름 정보 없음'} — 구글 리뷰 보기`);
 
+    // refreshSavedPlaceIds()가 이미 끝나 있었다면 첫 렌더링부터 바로 "담김"
+    // 상태로 보이게 한다(나중에 끝나도 syncAllSaveButtons()가 다시 맞춰줌).
+    const placeId = String(place.id);
+    const alreadySaved = savedPlaceIds.has(placeId);
+
     card.innerHTML = `
-      <button type="button" data-save-toggle aria-pressed="false" aria-label="담기" class="absolute top-4 right-4 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-cream text-bark hover:bg-honey-soft/40 hover:text-cocoa transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2">
+      <button type="button" data-save-toggle data-place-id="${escapeHtml(placeId)}" aria-pressed="${alreadySaved}" aria-label="${alreadySaved ? '담김 취소' : '담기'}" class="absolute top-4 right-4 z-10 w-9 h-9 flex items-center justify-center rounded-full ${alreadySaved ? 'bg-honey-soft text-cocoa' : 'bg-cream text-bark'} hover:bg-honey-soft/40 hover:text-cocoa transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2">
         <i data-lucide="bookmark" class="w-4 h-4 pointer-events-none" aria-hidden="true"></i>
       </button>
       <div class="pr-10">
@@ -679,22 +730,54 @@
       kakaoLink.addEventListener('click', (e) => e.stopPropagation());
     }
 
-    // 담기 버튼 — 아직 UI 배치 단계라 저장은 하지 않고, 눌림 상태만 로컬로
-    // 토글해 보여준다(새로고침하면 초기화됨). 실제 저장은 로드맵 4번에서
-    // window.MatbabAuth + Supabase saved_places 테이블로 연결할 예정.
+    // 담기 버튼 — Supabase saved_places 테이블에 실제로 저장/삭제한다.
+    // 비로그인 상태면 저장을 시도하지 않고 안내 문구와 함께 로그인 모달을 띄운다.
     const saveBtn = card.querySelector('[data-save-toggle]');
     if (saveBtn) {
-      saveBtn.addEventListener('click', (e) => {
+      saveBtn.addEventListener('click', async (e) => {
         e.stopPropagation(); // 카드 클릭(구글 리뷰 모달 열기)으로 전파되지 않도록
-        const saved = saveBtn.getAttribute('aria-pressed') === 'true';
-        saveBtn.setAttribute('aria-pressed', String(!saved));
-        saveBtn.setAttribute('aria-label', saved ? '담기' : '담기 취소');
-        saveBtn.classList.toggle('bg-honey-soft', !saved);
-        saveBtn.classList.toggle('text-cocoa', !saved);
-        saveBtn.classList.toggle('bg-cream', saved);
-        saveBtn.classList.toggle('text-bark', saved);
-        // TODO(로드맵 4번): 로그인 여부를 MatbabAuth.getUser()로 확인한 뒤
-        // Supabase saved_places 테이블에 저장/삭제하는 실제 API 호출로 교체.
+
+        const user = await window.MatbabAuth.getUser();
+        if (!user) {
+          window.MatbabAuth.openLoginModal('로그인해야 담을 수 있어요');
+          return;
+        }
+        if (saveBtn.disabled) return; // 응답 대기 중 연타 방지
+
+        const wasSaved = savedPlaceIds.has(placeId);
+        saveBtn.disabled = true;
+        try {
+          if (wasSaved) {
+            const { error } = await window.MatbabAuth.client
+              .from('saved_places')
+              .delete()
+              .eq('user_id', user.id)
+              .eq('kakao_place_id', placeId);
+            if (error) throw error;
+            savedPlaceIds.delete(placeId);
+          } else {
+            const { error } = await window.MatbabAuth.client
+              .from('saved_places')
+              .insert({
+                user_id: user.id,
+                kakao_place_id: placeId,
+                place_name: place.place_name || '',
+                category: place.category_name || '',
+                address,
+                lat: place.y != null ? Number(place.y) : null,
+                lng: place.x != null ? Number(place.x) : null,
+              });
+            // 23505 = unique_violation — 다른 탭/중복 클릭으로 이미 저장돼 있던 경우,
+            // 에러로 다루지 않고 "이미 담김"으로 수렴시킨다.
+            if (error && error.code !== '23505') throw error;
+            savedPlaceIds.add(placeId);
+          }
+          applySaveButtonVisual(saveBtn, savedPlaceIds.has(placeId));
+        } catch (err) {
+          console.error('담기 처리에 실패했어요', err);
+        } finally {
+          saveBtn.disabled = false;
+        }
       });
     }
 
@@ -719,6 +802,9 @@
   function appendResults(documents){
     resultGrid.removeAttribute('aria-busy');
     documents.forEach((place) => resultGrid.appendChild(placeCard(place)));
+    // refreshSavedPlaceIds()가 이 렌더링보다 늦게 끝났을 수도 있으니(비동기라
+    // 순서 보장이 안 됨) 방금 붙인 카드까지 포함해 다시 한 번 맞춰준다.
+    syncAllSaveButtons();
     if (window.lucide) lucide.createIcons();
   }
 
@@ -1367,6 +1453,13 @@ ${reviewsText}
   // (index.html 히어로 검색창에서 이 파라미터로 넘겨줄 예정)
   // ============================================================
   if (window.lucide) lucide.createIcons(); // 헤더 검색 아이콘 등 정적 마크업부터 먼저 렌더링
+
+  // 담은 가게 목록은 로그인 상태가 바뀔 때마다(최초 세션 복원 포함) 다시 불러온다.
+  // js/auth.js의 onAuthStateChange 콜백 하나가 INITIAL_SESSION/SIGNED_IN/SIGNED_OUT을
+  // 전부 처리해주므로, 여기서도 최초 호출을 따로 하지 않고 onChange 하나로 충분하다.
+  if (window.MatbabAuth) {
+    window.MatbabAuth.onChange(() => refreshSavedPlaceIds());
+  }
 
   const initialQuery = new URLSearchParams(window.location.search).get('q');
   if (initialQuery) {
