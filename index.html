@@ -103,7 +103,6 @@
   @media (prefers-reduced-motion: reduce){
     .reveal{ opacity:1 !important; transform:none !important; transition:none !important; }
     .marquee-track{ animation:none !important; }
-    .restaurant-card, .restaurant-card img{ transition:none !important; }
   }
 </style>
 </head>
@@ -181,10 +180,10 @@
   <!-- ============================================================ -->
   <section class="bg-ivory">
     <div class="max-w-content mx-auto px-4 md:px-6 py-16 md:py-28">
-      <h2 class="reveal font-title font-bold text-2xl md:text-[32px] tracking-[-0.01em] text-cocoa mb-1">
+      <h2 id="restaurant-heading" class="reveal font-title font-bold text-2xl md:text-[32px] tracking-[-0.01em] text-cocoa mb-1">
         지금 인기 있는 맛집
       </h2>
-      <p class="reveal text-sm text-bark mb-7 md:mb-10">평점과 리뷰 수로 먼저 골라봤어요.</p>
+      <p id="restaurant-subtext" class="reveal text-sm text-bark mb-7 md:mb-10">가장 많이 담긴 가게예요.</p>
       <div id="restaurant-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-8"></div>
     </div>
   </section>
@@ -251,17 +250,9 @@
 <script>
 (function(){
   // ============================================================
-  // 가짜 데이터
+  // 가짜 데이터 (리뷰 마퀴·서비스 특징은 아직 목업 — 인기 맛집 카드는
+  // saved_places 실데이터로 교체됨, 아래 "인기/맞춤 추천 카드" 참고)
   // ============================================================
-  const restaurants = [
-    { name:'성수 연탄집', category:'구이·고기', neighborhood:'성수동', rating:4.6, reviewCount:182, image:'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=800&auto=format&fit=crop' },
-    { name:'연남 국수집', category:'면 요리', neighborhood:'연남동', rating:4.4, reviewCount:97, image:'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?q=80&w=800&auto=format&fit=crop' },
-    { name:'을지로 노포', category:'한식·백반', neighborhood:'을지로', rating:4.8, reviewCount:243, image:'https://images.unsplash.com/photo-1504674900247-0877df9cc836?q=80&w=800&auto=format&fit=crop' },
-    { name:'합정 라멘집', category:'일식·라멘', neighborhood:'합정동', rating:4.3, reviewCount:64, image:'https://images.unsplash.com/photo-1583224964978-2257b960c3d3?q=80&w=800&auto=format&fit=crop' },
-    { name:'망원 화덕피자', category:'양식·피자', neighborhood:'망원동', rating:4.5, reviewCount:118, image:'https://images.unsplash.com/photo-1567620905732-2d1ec7ab7445?q=80&w=800&auto=format&fit=crop' },
-    { name:'종로 냉면집', category:'한식·면요리', neighborhood:'종로', rating:4.2, reviewCount:76, image:'https://images.unsplash.com/photo-1512058564366-18510be2db19?q=80&w=800&auto=format&fit=crop' },
-  ];
-
   const reviews = [
     { rating:4.6, text:'웨이팅 각오했는데 생각보다 빨리 들어갔어요.', place:'성수 연탄집' },
     { rating:4.3, text:'국물이 자극적이지 않아서 계속 생각나요.', place:'연남 국수집' },
@@ -282,31 +273,279 @@
   ];
 
   // ============================================================
-  // 인기 맛집 카드 렌더링
+  // 인기 랭킹 / 맞춤 추천 카드 — saved_places 실데이터
+  // ------------------------------------------------------------
+  // 비로그인·담은 이력 없음 → 인기 랭킹(모두가 담은 것 중 가장 많이 담긴
+  // 6개, Supabase RPC get_popular_places로 집계). 로그인 + 담은 이력 있음
+  // → 맞춤 추천(가장 자주 담은 카테고리의 다른 가게, 이미 담은 곳은 제외).
+  // 카카오 API에는 사진·별점이 없어 search.html의 "검색 결과 카드" 변형
+  // (카테고리 칩 + 주소 + 하단 정보 줄 + 카카오맵 링크)을 그대로 쓴다.
   // ============================================================
+  function escapeHtml(str){
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  // 로컬 정적 서버 폴백 전용 카카오 키 — search.html과 동일한 원칙:
+  // 프로덕션(Vercel)에서는 /api/kakao-search 프록시가 항상 응답하므로
+  // 이 값은 그 프록시가 404일 때(로컬 정적 서버로 열었을 때)만 쓰인다.
+  let KAKAO_REST_API_KEY = null;
+  let apiKeyLoadAttempted = false;
+
+  async function loadApiKey(){
+    if (apiKeyLoadAttempted) return;
+    apiKeyLoadAttempted = true;
+    try {
+      const res = await fetch('.env.local');
+      if (!res.ok) return;
+      const text = await res.text();
+      text.split(/\r?\n/).forEach((line) => {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) return;
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx === -1) return;
+        const key = trimmed.slice(0, eqIdx).trim();
+        const value = trimmed.slice(eqIdx + 1).trim();
+        if (key === 'KAKAO_REST_API_KEY') KAKAO_REST_API_KEY = value;
+      });
+    } catch (err) {
+      console.error('.env.local 로드 실패', err);
+    }
+  }
+
+  function hasValidApiKey(){
+    return typeof KAKAO_REST_API_KEY === 'string'
+      && KAKAO_REST_API_KEY.trim() !== ''
+      && KAKAO_REST_API_KEY !== 'YOUR_KAKAO_REST_API_KEY';
+  }
+
+  // 프록시 우선(/api/kakao-search) → 404·네트워크 실패 시에만 .env.local 폴백.
+  // search.html의 fetchWithProxyFallback과 동일한 원칙(자세한 주석은 그쪽 참고).
+  async function fetchWithProxyFallback(proxyUrl, directFallback){
+    let proxyReachable = true;
+    try {
+      const res = await fetch(proxyUrl);
+      if (res.status === 404) {
+        proxyReachable = false;
+      } else if (!res.ok) {
+        throw new Error(`요청 실패 (${res.status})`);
+      } else {
+        return res.json();
+      }
+    } catch (err) {
+      if (err instanceof TypeError) proxyReachable = false;
+      else throw err;
+    }
+    if (!proxyReachable) return directFallback();
+  }
+
+  // 카테고리·좌표 검색은 필요 없어 search.html과 달리 키워드 검색 하나만 둔다.
+  async function fetchKeywordSearch(query){
+    const params = new URLSearchParams({ query, page: '1', size: '15' });
+    return fetchWithProxyFallback(
+      `/api/kakao-search?type=keyword&${params.toString()}`,
+      async () => {
+        await loadApiKey();
+        if (!hasValidApiKey()) throw new Error('카카오 REST API 키가 설정되지 않았어요.');
+        const res = await fetch(`https://dapi.kakao.com/v2/local/search/keyword.json?${params.toString()}`, {
+          headers: { Authorization: `KakaoAK ${KAKAO_REST_API_KEY}` },
+        });
+        if (!res.ok) throw new Error(`키워드 검색 실패 (${res.status})`);
+        return res.json();
+      }
+    );
+  }
+
+  // 카카오 문서 하나를 카드가 바로 쓸 수 있는 뷰모델로 정리
+  function toCardItem(doc, extra){
+    return Object.assign({
+      name: doc.place_name || '',
+      category: (doc.category_name || '').split(' > ').pop() || '',
+      address: doc.road_address_name || doc.address_name || '',
+      placeUrl: doc.place_url || null,
+    }, extra || {});
+  }
+
   const restaurantGrid = document.getElementById('restaurant-grid');
-  restaurants.forEach((r, i) => {
+  const restaurantHeading = document.getElementById('restaurant-heading');
+  const restaurantSubtext = document.getElementById('restaurant-subtext');
+
+  function setRestaurantHeader(heading, subtext){
+    if (restaurantHeading) restaurantHeading.textContent = heading;
+    if (restaurantSubtext) restaurantSubtext.textContent = subtext;
+  }
+
+  function restaurantCard(item, i){
     const card = document.createElement('article');
-    card.className = 'reveal restaurant-card bg-white rounded-card shadow-card hover:shadow-hover hover:-translate-y-1.5 transition-all duration-[240ms] ease-out overflow-hidden group';
+    card.className = 'reveal bg-white rounded-card shadow-card hover:shadow-hover hover:-translate-y-1 transition-all duration-[240ms] ease-out p-6 flex flex-col gap-3';
     card.style.transitionDelay = (i * 80) + 'ms';
     card.innerHTML = `
-      <div class="overflow-hidden rounded-img m-2">
-        <img src="${r.image}" alt="${r.name} 대표 사진" loading="lazy"
-             class="w-full aspect-[4/3] object-cover rounded-img transition-transform duration-[240ms] ease-out group-hover:scale-[1.04]" />
+      <div>
+        ${item.category ? `<span class="inline-block bg-ivory text-bark text-xs font-medium rounded-full px-3 py-1 mb-3">${escapeHtml(item.category)}</span>` : ''}
+        <h3 class="font-title font-medium text-[17px] md:text-[19px] leading-[1.35] text-cocoa">${escapeHtml(item.name || '이름 정보 없음')}</h3>
       </div>
-      <div class="px-5 pb-5 pt-2">
-        <h3 class="font-title font-medium text-[17px] md:text-[19px] leading-[1.35] text-cocoa mb-1">${r.name}</h3>
-        <p class="text-xs md:text-[13px] text-bark mb-2.5">${r.category} · ${r.neighborhood}</p>
-        <p class="text-[15px] md:text-base text-cocoa flex items-center gap-1 font-medium">
-          <span class="text-honey" aria-hidden="true">★</span>
-          <span>${r.rating.toFixed(1)}</span>
-          <span class="sr-only">평점 ${r.rating.toFixed(1)}점</span>
-          <span class="text-bark font-normal ml-1">리뷰 ${r.reviewCount}</span>
-        </p>
-      </div>
+      ${item.address ? `
+      <p class="flex items-start gap-2 text-[15px] text-cocoa">
+        <i data-lucide="map-pin" class="w-4 h-4 text-bark flex-shrink-0 mt-0.5" aria-hidden="true"></i>
+        <span>${escapeHtml(item.address)}</span>
+      </p>` : ''}
+      ${item.saveCount != null ? `
+      <div class="flex items-center gap-1.5 text-sm font-medium text-blueberry">
+        <i data-lucide="bookmark" class="w-4 h-4" aria-hidden="true"></i>
+        <span>${item.saveCount}명이 담았어요</span>
+      </div>` : ''}
+      ${item.placeUrl ? `
+      <div class="pt-3 mt-1 border-t border-wheat/60">
+        <a href="${item.placeUrl}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-sm font-medium text-blueberry hover:text-cocoa transition-colors duration-200 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2">
+          카카오맵에서 보기 <span aria-hidden="true">→</span>
+        </a>
+      </div>` : ''}
     `;
-    restaurantGrid.appendChild(card);
-  });
+    return card;
+  }
+
+  // 스크립트 맨 끝에서 만드는 IntersectionObserver를 그대로 재사용한다 —
+  // 이 IIFE 안의 클로저라 아래 정의보다 늦게 호출돼도(비동기 렌더링) 문제없음.
+  function renderRestaurantCards(items){
+    restaurantGrid.innerHTML = '';
+    items.forEach((item, i) => {
+      const card = restaurantCard(item, i);
+      restaurantGrid.appendChild(card);
+      observer.observe(card);
+    });
+    if (window.lucide) lucide.createIcons();
+  }
+
+  // ============================================================
+  // 인기 랭킹 — get_popular_places(6) RPC(이름+카운트만, user_id 없음) →
+  // 이름으로 카카오 재검색해 주소/카테고리/링크 보강. 결과는 12시간
+  // localStorage 캐시(search.html의 리뷰 캐시와 같은 패턴)로 재방문 시
+  // 카카오를 다시 부르지 않는다.
+  // ============================================================
+  const POPULAR_CACHE_KEY = 'mb_popular_places';
+  const POPULAR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+  function getCachedPopular(){
+    try {
+      const raw = localStorage.getItem(POPULAR_CACHE_KEY);
+      if (!raw) return null;
+      const entry = JSON.parse(raw);
+      if (Date.now() - entry.cachedAt > POPULAR_CACHE_TTL_MS) return null;
+      return entry.items;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function setCachedPopular(items){
+    try {
+      localStorage.setItem(POPULAR_CACHE_KEY, JSON.stringify({ items, cachedAt: Date.now() }));
+    } catch (err) {
+      console.warn('인기 랭킹 캐시 저장 실패(localStorage 용량 초과 등)', err);
+    }
+  }
+
+  async function enrichByName(name){
+    try {
+      const data = await fetchKeywordSearch(name);
+      const doc = data && data.documents && data.documents[0];
+      return doc ? toCardItem(doc) : { name };
+    } catch (err) {
+      return { name }; // 검색 실패해도 이름만으로 카드는 그린다
+    }
+  }
+
+  async function loadPopularSection(){
+    const cached = getCachedPopular();
+    if (cached) {
+      setRestaurantHeader('지금 인기 있는 맛집', '가장 많이 담긴 가게예요.');
+      renderRestaurantCards(cached);
+      return;
+    }
+    try {
+      const { data, error } = await window.MatbabAuth.client.rpc('get_popular_places', { limit_count: 6 });
+      if (error) throw error;
+      const rows = data || [];
+      const enriched = await Promise.allSettled(rows.map((row) => enrichByName(row.place_name)));
+      const items = enriched.map((r, i) => Object.assign(
+        r.status === 'fulfilled' ? r.value : { name: rows[i].place_name },
+        { saveCount: rows[i].save_count }
+      ));
+      setRestaurantHeader('지금 인기 있는 맛집', '가장 많이 담긴 가게예요.');
+      renderRestaurantCards(items);
+      if (items.length) setCachedPopular(items);
+    } catch (err) {
+      console.error('인기 랭킹을 불러오지 못했어요', err);
+      setRestaurantHeader('지금 인기 있는 맛집', '잠시 후 다시 시도해주세요.');
+      renderRestaurantCards([]);
+    }
+  }
+
+  // ============================================================
+  // 맞춤 추천 — 로그인 사용자 본인의 saved_places(RLS로 본인 행만 자동
+  // 조회, 추가 필터 없음)에서 가장 자주 담은 카테고리를 찾아 그 카테고리로
+  // 카카오 키워드 검색, 이미 담은 가게는 제외. 담은 이력이 없거나 추천할
+  // 결과가 없으면 null을 돌려줘 인기 랭킹으로 폴백시킨다.
+  // ============================================================
+  async function loadPersonalizedSection(user){
+    const { data, error } = await window.MatbabAuth.client
+      .from('saved_places')
+      .select('kakao_place_id, category');
+    if (error || !data || data.length === 0) return null;
+
+    const savedIds = new Set(data.map((row) => row.kakao_place_id));
+    const categoryCounts = new Map();
+    data.forEach((row) => {
+      const segments = (row.category || '').split(' > ');
+      const label = (segments[1] || segments[segments.length - 1] || '').trim();
+      if (!label) return;
+      categoryCounts.set(label, (categoryCounts.get(label) || 0) + 1);
+    });
+    if (categoryCounts.size === 0) return null;
+
+    let topLabel = null, topCount = -1;
+    categoryCounts.forEach((count, label) => {
+      if (count > topCount) { topLabel = label; topCount = count; }
+    });
+
+    try {
+      const searchData = await fetchKeywordSearch(topLabel);
+      const documents = (searchData && searchData.documents) || [];
+      const items = documents
+        .filter((doc) => !savedIds.has(String(doc.id)))
+        .slice(0, 6)
+        .map((doc) => toCardItem(doc));
+      if (items.length === 0) return null;
+      return { items, categoryLabel: topLabel };
+    } catch (err) {
+      console.error('맞춤 추천을 불러오지 못했어요', err);
+      return null;
+    }
+  }
+
+  function displayNameOf(user){
+    return ((user && user.email) || '').split('@')[0] || '회원';
+  }
+
+  async function initRestaurantSection(user){
+    if (user) {
+      const personalized = await loadPersonalizedSection(user);
+      if (personalized) {
+        setRestaurantHeader(
+          `${displayNameOf(user)}님을 위한 맞춤 추천`,
+          `가장 많이 담은 '${personalized.categoryLabel}' 맛집이에요.`
+        );
+        renderRestaurantCards(personalized.items);
+        return;
+      }
+    }
+    await loadPopularSection();
+  }
+
+  if (window.MatbabAuth) {
+    window.MatbabAuth.onChange((user) => initRestaurantSection(user));
+  }
 
   // ============================================================
   // 최근 리뷰 마퀴 렌더링 (5개씩 2줄, 각 줄은 자기 자신과 이어붙여 무한 루프)
