@@ -436,7 +436,9 @@
   // 12시간 localStorage 캐시(search.html의 리뷰 캐시와 같은 패턴)로 재방문
   // 시 카카오를 다시 부르지 않는다.
   // ============================================================
-  const POPULAR_CACHE_KEY = 'mb_popular_places';
+  // v2: TOP 배지(rank)가 카드에 추가되기 전에 저장된 캐시가 그 필드 없이
+  // 남아있으면 배지가 계속 안 보이므로, 키를 바꿔 강제로 새로 받아오게 한다.
+  const POPULAR_CACHE_KEY = 'mb_popular_places_v2';
   const POPULAR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
   function getCachedPopular(){
