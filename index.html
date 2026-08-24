@@ -276,12 +276,13 @@
   // 인기 랭킹 / 맞춤 추천 카드 — saved_places 실데이터
   // ------------------------------------------------------------
   // 비로그인·담은 이력 없음 → 인기 랭킹(모두가 담은 것 중 가장 많이 담긴
-  // 6개, Supabase RPC get_popular_places로 집계, 카테고리 칩 앞에 "TOP N"
-  // 배지 표시). 로그인 + 담은 이력 있음 → 맞춤 추천(가장 자주 담은
-  // 카테고리의 다른 가게, 이미 담은 곳은 제외, 배지 없음). search.html의
-  // "검색 결과 카드"와 거의 같은 모양이지만 TOP 배지만 더 붙는 가벼운
-  // 차별화(이미지·이모지는 넣어봤다가 안 어울린다는 피드백으로 뺐다 —
-  // DESIGN.md "인기/추천 카드" 참고).
+  // 6개, Supabase RPC get_popular_places로 집계). 로그인 + 담은 이력 있음 →
+  // 맞춤 추천(가장 자주 담은 카테고리의 다른 가게, 이미 담은 곳은 제외).
+  // 두 경우 다 카테고리 칩 앞에 "TOP N" 배지를 붙인다 — 인기 랭킹은 담긴
+  // 횟수 순위, 맞춤 추천은 카카오 검색 결과 노출 순서를 그대로 순번으로
+  // 쓴다. search.html의 "검색 결과 카드"와 거의 같은 모양이지만 이 TOP
+  // 배지만 더 붙는 가벼운 차별화(이미지·이모지는 넣어봤다가 안 어울린다는
+  // 피드백으로 뺐다 — DESIGN.md "인기/추천 카드" 참고).
   // ============================================================
   function escapeHtml(str){
     const div = document.createElement('div');
@@ -499,14 +500,17 @@
   // ============================================================
   // 맞춤 추천 — 로그인 사용자 본인의 saved_places(RLS로 본인 행만 자동
   // 조회, 추가 필터 없음)에서 가장 자주 담은 카테고리를 찾아 그 카테고리로
-  // 카카오 키워드 검색, 이미 담은 가게는 제외한다(TOP 배지는 없음 — 담긴
-  // 횟수 기반 랭킹이 아니라서). 담은 이력이 없거나 추천할 결과가 없으면
-  // null을 돌려줘 인기 랭킹으로 폴백시킨다. 사용자별 6시간 localStorage
-  // 캐시로 홈 방문마다 카카오를 다시 부르지 않는다(인기 랭킹의 12시간
+  // 카카오 키워드 검색, 이미 담은 가게는 제외한다. TOP 배지는 카카오가
+  // 돌려준 순서를 그대로 순번으로 쓴다(담긴 횟수 기반 순위는 아님). 담은
+  // 이력이 없거나 추천할 결과가 없으면 null을 돌려줘 인기 랭킹으로
+  // 폴백시킨다. 사용자별 6시간 localStorage 캐시로 홈 방문마다 카카오를
+  // 다시 부르지 않는다(인기 랭킹의 12시간
   // 캐시보다 짧게 잡은 이유: 담기/취소 직후 반영되길 바라는 사용자 체감이
   // 더 크기 때문).
   // ============================================================
-  const PERSONALIZED_CACHE_PREFIX = 'mb_personalized_places:';
+  // v2: 캐시된 항목에 rank(TOP 배지)가 추가됨 — 이전 버전 캐시가 배지 없이
+  // 남아있지 않도록 키를 바꿔 강제로 새로 받아오게 한다.
+  const PERSONALIZED_CACHE_PREFIX = 'mb_personalized_places_v2:';
   const PERSONALIZED_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
   function getCachedPersonalized(userId){
@@ -562,7 +566,7 @@
       const items = documents
         .filter((doc) => !savedIds.has(String(doc.id)))
         .slice(0, 6)
-        .map((doc) => toCardItem(doc));
+        .map((doc, idx) => toCardItem(doc, { rank: idx + 1 }));
       if (items.length === 0) return null;
       setCachedPersonalized(user.id, items, topLabel);
       return { items, categoryLabel: topLabel };
