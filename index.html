@@ -103,6 +103,7 @@
   @media (prefers-reduced-motion: reduce){
     .reveal{ opacity:1 !important; transform:none !important; transition:none !important; }
     .marquee-track{ animation:none !important; }
+    .restaurant-card, .restaurant-card img{ transition:none !important; }
   }
 </style>
 </head>
@@ -276,10 +277,12 @@
   // 인기 랭킹 / 맞춤 추천 카드 — saved_places 실데이터
   // ------------------------------------------------------------
   // 비로그인·담은 이력 없음 → 인기 랭킹(모두가 담은 것 중 가장 많이 담긴
-  // 6개, Supabase RPC get_popular_places로 집계). 로그인 + 담은 이력 있음
-  // → 맞춤 추천(가장 자주 담은 카테고리의 다른 가게, 이미 담은 곳은 제외).
-  // 카카오 API에는 사진·별점이 없어 search.html의 "검색 결과 카드" 변형
-  // (카테고리 칩 + 주소 + 하단 정보 줄 + 카카오맵 링크)을 그대로 쓴다.
+  // 6개, Supabase RPC get_popular_places로 집계, 1~6위 배지 표시). 로그인 +
+  // 담은 이력 있음 → 맞춤 추천(가장 자주 담은 카테고리의 다른 가게, 이미
+  // 담은 곳은 제외, 순위 배지 없음). 카카오 API에는 사진이 없어 이름으로
+  // Google Places API에서 대표 사진을 하나 더 가져온다(api/google-place-photo.js) —
+  // search.html의 무이미지 "검색 결과 카드"와 달리 이 코너만 사진+순위로
+  // 차별화한다(DESIGN.md "인기/추천 카드" 참고).
   // ============================================================
   function escapeHtml(str){
     const div = document.createElement('div');
@@ -287,10 +290,11 @@
     return div.innerHTML;
   }
 
-  // 로컬 정적 서버 폴백 전용 카카오 키 — search.html과 동일한 원칙:
-  // 프로덕션(Vercel)에서는 /api/kakao-search 프록시가 항상 응답하므로
-  // 이 값은 그 프록시가 404일 때(로컬 정적 서버로 열었을 때)만 쓰인다.
+  // 로컬 정적 서버 폴백 전용 키(카카오 + 구글) — search.html과 동일한 원칙:
+  // 프로덕션(Vercel)에서는 /api/... 프록시가 항상 응답하므로 이 값들은 그
+  // 프록시가 404일 때(로컬 정적 서버로 열었을 때)만 쓰인다.
   let KAKAO_REST_API_KEY = null;
+  let GOOGLE_PLACES_API_KEY = null;
   let apiKeyLoadAttempted = false;
 
   async function loadApiKey(){
@@ -308,6 +312,7 @@
         const key = trimmed.slice(0, eqIdx).trim();
         const value = trimmed.slice(eqIdx + 1).trim();
         if (key === 'KAKAO_REST_API_KEY') KAKAO_REST_API_KEY = value;
+        if (key === 'GOOGLE_PLACES_API_KEY') GOOGLE_PLACES_API_KEY = value;
       });
     } catch (err) {
       console.error('.env.local 로드 실패', err);
@@ -318,6 +323,12 @@
     return typeof KAKAO_REST_API_KEY === 'string'
       && KAKAO_REST_API_KEY.trim() !== ''
       && KAKAO_REST_API_KEY !== 'YOUR_KAKAO_REST_API_KEY';
+  }
+
+  function hasValidGoogleApiKey(){
+    return typeof GOOGLE_PLACES_API_KEY === 'string'
+      && GOOGLE_PLACES_API_KEY.trim() !== ''
+      && GOOGLE_PLACES_API_KEY !== 'YOUR_GOOGLE_PLACES_API_KEY';
   }
 
   // 프록시 우선(/api/kakao-search) → 404·네트워크 실패 시에만 .env.local 폴백.
@@ -357,6 +368,44 @@
     );
   }
 
+  // 가게 이름으로 대표 사진 하나를 가져온다(api/google-place-photo.js).
+  // 사진이 없거나 요청이 실패해도 예외를 던지지 않고 null을 돌려준다 —
+  // 카드가 사진 없이도 깨지지 않고 플레이스홀더로 대체되게 하기 위함.
+  async function fetchPlacePhoto(name){
+    try {
+      const params = new URLSearchParams({ name });
+      const data = await fetchWithProxyFallback(
+        `/api/google-place-photo?${params.toString()}`,
+        async () => {
+          await loadApiKey();
+          if (!hasValidGoogleApiKey()) return { photoUri: null };
+          const searchRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
+              'X-Goog-FieldMask': 'places.photos',
+            },
+            body: JSON.stringify({ textQuery: name, languageCode: 'ko', pageSize: 1 }),
+          });
+          const searchData = await searchRes.json();
+          const photoName = searchData && searchData.places && searchData.places[0]
+            && searchData.places[0].photos && searchData.places[0].photos[0]
+            && searchData.places[0].photos[0].name;
+          if (!photoName) return { photoUri: null };
+          const mediaRes = await fetch(
+            `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=800&skipHttpRedirect=true&key=${GOOGLE_PLACES_API_KEY}`
+          );
+          const mediaData = await mediaRes.json();
+          return { photoUri: mediaData.photoUri || null };
+        }
+      );
+      return (data && data.photoUri) || null;
+    } catch (err) {
+      return null; // 사진 하나 실패했다고 카드 전체를 막지 않는다
+    }
+  }
+
   // 카카오 문서 하나를 카드가 바로 쓸 수 있는 뷰모델로 정리
   function toCardItem(doc, extra){
     return Object.assign({
@@ -378,9 +427,31 @@
 
   function restaurantCard(item, i){
     const card = document.createElement('article');
-    card.className = 'reveal bg-white rounded-card shadow-card hover:shadow-hover hover:-translate-y-1 transition-all duration-[240ms] ease-out p-6 flex flex-col gap-3';
+    card.className = 'reveal restaurant-card bg-white rounded-card shadow-card hover:shadow-hover hover:-translate-y-1.5 transition-all duration-[240ms] ease-out overflow-hidden group';
     card.style.transitionDelay = (i * 80) + 'ms';
+
+    // 1위는 Honey(브랜드 강조색) 배지로 확실히 도드라지게, 2~6위는 흰 배경 +
+    // Wheat 보더로 순위만 조용히 표시(새 색상 도입 없이 DESIGN.md 팔레트 안에서).
+    const rankBadgeHtml = item.rank != null ? `
+      <span class="absolute top-3 left-3 z-10 w-8 h-8 flex items-center justify-center rounded-full text-sm font-title font-bold shadow-xs ${item.rank === 1 ? 'bg-honey text-cocoa' : 'bg-white text-cocoa border border-wheat'}">${item.rank}</span>
+    ` : '';
+    // 사진이 없으면(구글에서 못 찾음/키 미설정) 자리표시 아이콘으로 대체해
+    // 카드 높이가 들쭉날쭉해지지 않게 한다.
+    const imageHtml = item.photoUri ? `
+      <img src="${item.photoUri}" alt="${escapeHtml(item.name || '')} 대표 사진" loading="lazy"
+           class="w-full aspect-[4/3] object-cover rounded-img transition-transform duration-[240ms] ease-out group-hover:scale-[1.04]" />
+    ` : `
+      <div class="w-full aspect-[4/3] rounded-img bg-ivory flex items-center justify-center">
+        <i data-lucide="utensils" class="w-8 h-8 text-bark/40" aria-hidden="true"></i>
+      </div>
+    `;
+
     card.innerHTML = `
+      <div class="relative overflow-hidden rounded-img m-2">
+        ${rankBadgeHtml}
+        ${imageHtml}
+      </div>
+      <div class="px-5 pb-5 pt-2 flex flex-col gap-3">
       <div>
         ${item.category ? `<span class="inline-block bg-ivory text-bark text-xs font-medium rounded-full px-3 py-1 mb-3">${escapeHtml(item.category)}</span>` : ''}
         <h3 class="font-title font-medium text-[17px] md:text-[19px] leading-[1.35] text-cocoa">${escapeHtml(item.name || '이름 정보 없음')}</h3>
@@ -401,6 +472,7 @@
           카카오맵에서 보기 <span aria-hidden="true">→</span>
         </a>
       </div>` : ''}
+      </div>
     `;
     return card;
   }
@@ -419,9 +491,10 @@
 
   // ============================================================
   // 인기 랭킹 — get_popular_places(6) RPC(이름+카운트만, user_id 없음) →
-  // 이름으로 카카오 재검색해 주소/카테고리/링크 보강. 결과는 12시간
-  // localStorage 캐시(search.html의 리뷰 캐시와 같은 패턴)로 재방문 시
-  // 카카오를 다시 부르지 않는다.
+  // 이름으로 카카오 재검색해 주소/카테고리/링크, 구글 Places에서 대표
+  // 사진을 보강한다. RPC가 이미 담긴 횟수 내림차순으로 주므로 배열 순서가
+  // 곧 순위(1~6위)다. 결과는 12시간 localStorage 캐시(search.html의 리뷰
+  // 캐시와 같은 패턴)로 재방문 시 카카오/구글을 다시 부르지 않는다.
   // ============================================================
   const POPULAR_CACHE_KEY = 'mb_popular_places';
   const POPULAR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -456,6 +529,15 @@
     }
   }
 
+  // 카카오 보강 + 구글 사진을 병렬로 가져와 한 카드분 데이터로 합친다.
+  async function enrichPopularRow(row, rank){
+    const [kakaoItem, photoUri] = await Promise.all([
+      enrichByName(row.place_name),
+      fetchPlacePhoto(row.place_name),
+    ]);
+    return Object.assign(kakaoItem, { saveCount: row.save_count, photoUri, rank });
+  }
+
   async function loadPopularSection(){
     const cached = getCachedPopular();
     if (cached) {
@@ -467,11 +549,7 @@
       const { data, error } = await window.MatbabAuth.client.rpc('get_popular_places', { limit_count: 6 });
       if (error) throw error;
       const rows = data || [];
-      const enriched = await Promise.allSettled(rows.map((row) => enrichByName(row.place_name)));
-      const items = enriched.map((r, i) => Object.assign(
-        r.status === 'fulfilled' ? r.value : { name: rows[i].place_name },
-        { saveCount: rows[i].save_count }
-      ));
+      const items = await Promise.all(rows.map((row, i) => enrichPopularRow(row, i + 1)));
       setRestaurantHeader('지금 인기 있는 맛집', '가장 많이 담긴 가게예요.');
       renderRestaurantCards(items);
       if (items.length) setCachedPopular(items);
@@ -485,10 +563,43 @@
   // ============================================================
   // 맞춤 추천 — 로그인 사용자 본인의 saved_places(RLS로 본인 행만 자동
   // 조회, 추가 필터 없음)에서 가장 자주 담은 카테고리를 찾아 그 카테고리로
-  // 카카오 키워드 검색, 이미 담은 가게는 제외. 담은 이력이 없거나 추천할
-  // 결과가 없으면 null을 돌려줘 인기 랭킹으로 폴백시킨다.
+  // 카카오 키워드 검색, 이미 담은 가게는 제외, 구글 Places에서 대표 사진을
+  // 보강한다(순위 배지는 없음 — 담긴 횟수 기반 랭킹이 아니라서). 담은 이력이
+  // 없거나 추천할 결과가 없으면 null을 돌려줘 인기 랭킹으로 폴백시킨다.
+  // 사용자별 6시간 localStorage 캐시로 홈 방문마다 구글을 다시 부르지 않는다
+  // (인기 랭킹의 12시간 캐시보다 짧게 잡은 이유: 담기/취소 직후 반영되길
+  // 바라는 사용자 체감이 더 크기 때문).
   // ============================================================
+  const PERSONALIZED_CACHE_PREFIX = 'mb_personalized_places:';
+  const PERSONALIZED_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+  function getCachedPersonalized(userId){
+    try {
+      const raw = localStorage.getItem(PERSONALIZED_CACHE_PREFIX + userId);
+      if (!raw) return null;
+      const entry = JSON.parse(raw);
+      if (Date.now() - entry.cachedAt > PERSONALIZED_CACHE_TTL_MS) return null;
+      return { items: entry.items, categoryLabel: entry.categoryLabel };
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function setCachedPersonalized(userId, items, categoryLabel){
+    try {
+      localStorage.setItem(
+        PERSONALIZED_CACHE_PREFIX + userId,
+        JSON.stringify({ items, categoryLabel, cachedAt: Date.now() })
+      );
+    } catch (err) {
+      console.warn('맞춤 추천 캐시 저장 실패(localStorage 용량 초과 등)', err);
+    }
+  }
+
   async function loadPersonalizedSection(user){
+    const cached = getCachedPersonalized(user.id);
+    if (cached) return cached;
+
     const { data, error } = await window.MatbabAuth.client
       .from('saved_places')
       .select('kakao_place_id, category');
@@ -512,11 +623,13 @@
     try {
       const searchData = await fetchKeywordSearch(topLabel);
       const documents = (searchData && searchData.documents) || [];
-      const items = documents
-        .filter((doc) => !savedIds.has(String(doc.id)))
-        .slice(0, 6)
-        .map((doc) => toCardItem(doc));
+      const candidates = documents.filter((doc) => !savedIds.has(String(doc.id))).slice(0, 6);
+      const items = await Promise.all(candidates.map(async (doc) => {
+        const photoUri = await fetchPlacePhoto(doc.place_name);
+        return Object.assign(toCardItem(doc), { photoUri });
+      }));
       if (items.length === 0) return null;
+      setCachedPersonalized(user.id, items, topLabel);
       return { items, categoryLabel: topLabel };
     } catch (err) {
       console.error('맞춤 추천을 불러오지 못했어요', err);
