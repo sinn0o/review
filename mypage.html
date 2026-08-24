@@ -301,16 +301,15 @@
     return card;
   }
 
-  // 담은 가게가 하나 이상 있을 때 목록 맨 위에 보여주는 검색 유도 배너 —
-  // 빈 상태(renderEmptyState)의 "검색하러 가 볼까요?"와 문구는 다르지만
-  // 같은 목적(search.html로 유도)이라 스타일도 같은 톤(Ivory 배경 카드,
-  // Blueberry 링크)으로 맞춘다.
+  // 담은 가게가 하나 이상 있을 때 목록 맨 위에 보여주는 검색 유도 문구 —
+  // 배너처럼 튀지 않도록 테두리·채우기 없이 배경(Ivory)에 자연스럽게 섞이는
+  // 인라인 텍스트로 두고, 문구와 링크도 붙여서 한 문장처럼 읽히게 한다.
   function searchPromptBanner(){
     const banner = document.createElement('div');
-    banner.className = 'col-span-full flex items-center justify-between gap-4 bg-white/60 border border-wheat/60 rounded-control px-5 py-4';
+    banner.className = 'col-span-full flex items-center gap-2 pt-1 pb-6';
     banner.innerHTML = `
-      <span class="text-sm text-cocoa">혹시 담고 싶은 가게가 있다면?</span>
-      <a href="search.html" class="inline-flex items-center gap-1 text-sm font-medium text-blueberry hover:text-cocoa transition-colors duration-200 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 whitespace-nowrap">
+      <span class="text-sm text-cocoa">담고 싶은 가게가 있다면?</span>
+      <a href="search.html" class="inline-flex items-center gap-1 text-sm font-medium text-blueberry hover:text-cocoa transition-colors duration-200 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2">
         검색하러 가기 <span aria-hidden="true">→</span>
       </a>
     `;
