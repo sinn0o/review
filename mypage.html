@@ -108,7 +108,20 @@
     <div class="max-w-content mx-auto px-4 md:px-6 py-6 md:py-10">
       <div class="flex items-center justify-between mb-6">
         <a href="index.html" class="inline-block font-title font-bold text-lg text-cocoa rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 focus-visible:ring-offset-cream">맛밥</a>
-        <div id="mb-auth-slot" data-mb-auth-slot></div>
+        <div class="flex items-center gap-3">
+          <div id="mb-auth-slot" data-mb-auth-slot></div>
+          <button
+            type="button"
+            id="mb-nav-toggle"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="mb-nav-drawer"
+            aria-label="전체 메뉴 열기"
+            class="sm:hidden -mr-2 inline-flex items-center justify-center w-11 h-11 rounded-control text-cocoa hover:bg-ivory transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 focus-visible:ring-offset-cream"
+          >
+            <i data-lucide="menu" class="w-6 h-6" aria-hidden="true"></i>
+          </button>
+        </div>
       </div>
       <h1 class="font-title font-bold text-2xl md:text-[32px] tracking-[-0.01em] text-cocoa mb-2">
         마이페이지
@@ -116,6 +129,83 @@
       <p class="text-sm text-bark">내가 담은 맛집을 모아 볼 수 있어요.</p>
     </div>
   </header>
+
+  <!-- ============================================================ -->
+  <!-- 전체 메뉴 드로어 (모바일 전용, index.html과 동일한 컴포넌트) -->
+  <!-- ============================================================ -->
+  <div
+    id="mb-nav-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="mb-nav-drawer-title"
+    class="hidden fixed inset-0 z-[70] bg-cream"
+  >
+    <div class="h-full flex flex-col">
+      <div class="flex items-center justify-between px-4 h-16 border-b border-wheat/50">
+        <span id="mb-nav-drawer-title" class="font-title font-bold text-lg text-cocoa">맛밥</span>
+        <button
+          type="button"
+          id="mb-nav-close"
+          aria-label="메뉴 닫기"
+          class="-mr-2 inline-flex items-center justify-center w-11 h-11 rounded-control text-cocoa hover:bg-ivory transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2"
+        >
+          <i data-lucide="x" class="w-6 h-6" aria-hidden="true"></i>
+        </button>
+      </div>
+      <nav aria-label="전체 메뉴" class="flex-1 overflow-y-auto">
+        <a href="index.html#popular" class="flex items-center gap-3.5 px-4 py-3.5 min-h-[44px] border-b border-wheat/40">
+          <span class="flex-shrink-0 w-11 h-11 rounded-control bg-ivory flex items-center justify-center text-bark">
+            <i data-lucide="star" class="w-5 h-5" aria-hidden="true"></i>
+          </span>
+          <span class="flex-1">
+            <span class="block font-title font-medium text-[17px] text-cocoa">인기 맛집</span>
+            <span class="block text-xs text-bark mt-0.5">가장 많이 담긴 가게를 모아봤어요</span>
+          </span>
+          <i data-lucide="chevron-right" class="w-[18px] h-[18px] text-bark flex-shrink-0" aria-hidden="true"></i>
+        </a>
+        <a href="index.html#reviews" class="flex items-center gap-3.5 px-4 py-3.5 min-h-[44px] border-b border-wheat/40">
+          <span class="flex-shrink-0 w-11 h-11 rounded-control bg-ivory flex items-center justify-center text-bark">
+            <i data-lucide="message-square" class="w-5 h-5" aria-hidden="true"></i>
+          </span>
+          <span class="flex-1">
+            <span class="block font-title font-medium text-[17px] text-cocoa">최근 리뷰</span>
+            <span class="block text-xs text-bark mt-0.5">방금 올라온 리뷰를 확인해보세요</span>
+          </span>
+          <i data-lucide="chevron-right" class="w-[18px] h-[18px] text-bark flex-shrink-0" aria-hidden="true"></i>
+        </a>
+        <a href="index.html#features" class="flex items-center gap-3.5 px-4 py-3.5 min-h-[44px] border-b border-wheat/40">
+          <span class="flex-shrink-0 w-11 h-11 rounded-control bg-ivory flex items-center justify-center text-bark">
+            <i data-lucide="sparkles" class="w-5 h-5" aria-hidden="true"></i>
+          </span>
+          <span class="flex-1">
+            <span class="block font-title font-medium text-[17px] text-cocoa">서비스 특징</span>
+            <span class="block text-xs text-bark mt-0.5">앞으로 생길 기능을 미리 살펴보세요</span>
+          </span>
+          <i data-lucide="chevron-right" class="w-[18px] h-[18px] text-bark flex-shrink-0" aria-hidden="true"></i>
+        </a>
+        <a href="search.html" class="flex items-center gap-3.5 px-4 py-3.5 min-h-[44px] border-b border-wheat/40">
+          <span class="flex-shrink-0 w-11 h-11 rounded-control bg-ivory flex items-center justify-center text-bark">
+            <i data-lucide="search" class="w-5 h-5" aria-hidden="true"></i>
+          </span>
+          <span class="flex-1">
+            <span class="block font-title font-medium text-[17px] text-cocoa">맛집 검색</span>
+            <span class="block text-xs text-bark mt-0.5">이름이나 지역으로 직접 찾아보세요</span>
+          </span>
+          <i data-lucide="chevron-right" class="w-[18px] h-[18px] text-bark flex-shrink-0" aria-hidden="true"></i>
+        </a>
+        <a href="mypage.html" class="flex items-center gap-3.5 px-4 py-3.5 min-h-[44px] border-b border-wheat/40">
+          <span class="flex-shrink-0 w-11 h-11 rounded-control bg-ivory flex items-center justify-center text-bark">
+            <i data-lucide="user" class="w-5 h-5" aria-hidden="true"></i>
+          </span>
+          <span class="flex-1">
+            <span class="block font-title font-medium text-[17px] text-cocoa">마이페이지</span>
+            <span class="block text-xs text-bark mt-0.5">담아둔 가게를 모아볼 수 있어요</span>
+          </span>
+          <i data-lucide="chevron-right" class="w-[18px] h-[18px] text-bark flex-shrink-0" aria-hidden="true"></i>
+        </a>
+      </nav>
+    </div>
+  </div>
 
   <!-- ============================================================ -->
   <!-- 담은 가게 목록 영역 -->
@@ -142,6 +232,43 @@
 
 <script>
 (function(){
+  // ============================================================
+  // 전체 메뉴 드로어 (모바일 전용) — index.html과 동일한 접근성 패턴
+  // (포커스 기억·복귀, 배경 스크롤 잠금, Escape/닫기 버튼으로 닫기).
+  // 드로어 안 링크는 전부 다른 페이지(또는 해시)로 이동하므로 클릭 시
+  // 드로어를 따로 닫아줄 필요가 없다 — 페이지 자체가 전환된다.
+  // ============================================================
+  const navToggle = document.getElementById('mb-nav-toggle');
+  const navDrawer = document.getElementById('mb-nav-drawer');
+  const navClose = document.getElementById('mb-nav-close');
+  let navLastFocused = null;
+
+  function onNavDrawerKeydown(e){
+    if (e.key === 'Escape') closeNavDrawer();
+  }
+
+  function openNavDrawer(){
+    navLastFocused = document.activeElement;
+    navDrawer.classList.remove('hidden');
+    navToggle.setAttribute('aria-expanded', 'true');
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', onNavDrawerKeydown);
+    navClose.focus();
+  }
+
+  function closeNavDrawer(){
+    navDrawer.classList.add('hidden');
+    navToggle.setAttribute('aria-expanded', 'false');
+    document.body.style.overflow = '';
+    document.removeEventListener('keydown', onNavDrawerKeydown);
+    if (navLastFocused && typeof navLastFocused.focus === 'function') navLastFocused.focus();
+  }
+
+  if (navToggle && navDrawer && navClose) {
+    navToggle.addEventListener('click', openNavDrawer);
+    navClose.addEventListener('click', closeNavDrawer);
+  }
+
   // 카카오 장소 상세 페이지 — kakao_place_id만 있으면 안정적으로 조립 가능한
   // 공개 URL 패턴(search.html이 쓰는 place.place_url과 달리 saved_places에는
   // 전체 URL을 저장해두지 않았으므로 여기서 재구성한다).
