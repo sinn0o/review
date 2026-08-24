@@ -288,6 +288,9 @@
       </h2>
       <p class="reveal text-sm text-bark">최근 리뷰가 계속 올라오고 있어요.</p>
     </div>
+    <!-- 마퀴(아래)는 시각 효과 전용이라 aria-hidden 처리돼 있다 — 실제 리뷰
+         내용은 스크린리더용으로 여기 한 벌만(중복 없이) 별도로 둔다. -->
+    <ul id="review-sr-list" class="sr-only"></ul>
     <div class="pb-16 md:pb-28 flex flex-col gap-4 md:gap-5">
       <div class="marquee-row marquee-row-1">
         <div id="review-track-1" class="marquee-track" aria-hidden="true"></div>
@@ -754,6 +757,17 @@
 
   [...rowA, ...rowA].forEach(rv => track1.appendChild(reviewChip(rv)));
   [...rowB, ...rowB].forEach(rv => track2.appendChild(reviewChip(rv)));
+
+  // 스크린리더 전용 리뷰 목록 — 마퀴 트랙(aria-hidden)과 달리 중복 없이
+  // 한 벌만 렌더링한다. 시각적으로는 보이지 않지만(.sr-only) 리뷰 내용
+  // 자체는 스크린리더 사용자에게도 전달돼야 하기 때문.
+  function reviewSrItem(rv){
+    const li = document.createElement('li');
+    li.textContent = `${rv.place}, 별점 ${rv.rating.toFixed(1)}점: “${rv.text}”`;
+    return li;
+  }
+  const reviewSrList = document.getElementById('review-sr-list');
+  if (reviewSrList) reviews.forEach(rv => reviewSrList.appendChild(reviewSrItem(rv)));
 
   // ============================================================
   // 서비스 특징 카드 렌더링

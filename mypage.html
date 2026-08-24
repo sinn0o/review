@@ -419,28 +419,104 @@
     `;
 
     const deleteBtn = card.querySelector('[data-delete-btn]');
-    deleteBtn.addEventListener('click', async () => {
+    deleteBtn.addEventListener('click', () => {
       if (deleteBtn.disabled) return;
-      deleteBtn.disabled = true;
-      try {
-        // id(기본키) 하나로만 특정 — RLS가 소유권을 이미 강제하므로 user_id를
-        // 다시 확인할 필요가 없다(다른 사람 행은 애초에 select도 delete도 안 됨).
-        const { error } = await window.MatbabAuth.client
-          .from('saved_places')
-          .delete()
-          .eq('id', row.id);
-        if (error) throw error;
-        const user = await window.MatbabAuth.getUser();
-        if (user) invalidatePersonalizedCache(user.id);
-        card.remove(); // 목록에서도 즉시 제거 — "목록과 표 둘 다에서 지워짐"
-        if (!content.querySelector('article')) renderEmptyState();
-      } catch (err) {
-        console.error('삭제에 실패했어요', err);
-        deleteBtn.disabled = false;
-      }
+      requestDelete(row, card);
     });
 
     return card;
+  }
+
+  // ============================================================
+  // 삭제 = 파괴적 동작이므로 클릭 즉시 DB에서 지우지 않고 "실행취소" 창을
+  // 둔다 — 카드를 화면에서만 먼저 빼두고(placeholder 자리 표시), 실제
+  // Supabase 삭제는 UNDO_WINDOW_MS 동안 실행취소가 없을 때만 실행한다.
+  // 실행취소하면 카드를 원래 위치(placeholder 자리)에 그대로 되돌린다 —
+  // 서버에 아무 요청도 가지 않았으니 복구도 순수 DOM 작업만으로 끝난다.
+  // ============================================================
+  const UNDO_WINDOW_MS = 5000;
+
+  function requestDelete(row, card){
+    const placeholder = document.createComment('mb-deleted-place');
+    card.before(placeholder);
+    card.remove();
+
+    showUndoToast({
+      message: `'${row.place_name || '가게'}'를 삭제했어요.`,
+      durationMs: UNDO_WINDOW_MS,
+      onUndo: () => {
+        placeholder.replaceWith(card);
+      },
+      onExpire: () => finalizeDelete(row, placeholder),
+    });
+  }
+
+  async function finalizeDelete(row, placeholder){
+    try {
+      // id(기본키) 하나로만 특정 — RLS가 소유권을 이미 강제하므로 user_id를
+      // 다시 확인할 필요가 없다(다른 사람 행은 애초에 select도 delete도 안 됨).
+      const { error } = await window.MatbabAuth.client
+        .from('saved_places')
+        .delete()
+        .eq('id', row.id);
+      if (error) throw error;
+      const user = await window.MatbabAuth.getUser();
+      if (user) invalidatePersonalizedCache(user.id);
+      placeholder.remove();
+      if (!content.querySelector('article')) renderEmptyState();
+    } catch (err) {
+      console.error('삭제에 실패했어요', err);
+      // 실행취소 창은 이미 지났는데 실제 삭제는 실패한 경우 — 화면에서 사라진
+      // 채로 두면 데이터가 없어진 것처럼 보이니 카드를 다시 그려서 복구한다.
+      placeholder.replaceWith(savedPlaceCard(row));
+      if (window.lucide) lucide.createIcons();
+    }
+  }
+
+  // ============================================================
+  // 실행취소 토스트 — 화면 하단 고정, aria-live="polite"라 등장 시
+  // 스크린리더에도 자동으로 안내된다(삭제됨 + 실행취소 가능하다는 것까지).
+  // 여러 개를 동시에 지워도 각자 독립된 타이머·토스트로 쌓인다.
+  // ============================================================
+  let toastRegion = null;
+
+  function ensureToastRegion(){
+    if (toastRegion) return toastRegion;
+    toastRegion = document.createElement('div');
+    toastRegion.id = 'mb-toast-region';
+    toastRegion.setAttribute('aria-live', 'polite');
+    toastRegion.className = 'fixed bottom-4 inset-x-0 z-[80] flex flex-col items-center gap-2 px-4 pointer-events-none';
+    document.body.appendChild(toastRegion);
+    return toastRegion;
+  }
+
+  function showUndoToast({ message, onUndo, onExpire, durationMs }){
+    const region = ensureToastRegion();
+    const toast = document.createElement('div');
+    toast.className = 'pointer-events-auto flex items-center gap-4 bg-cocoa text-cream text-sm rounded-full shadow-hover pl-5 pr-2 py-2.5 max-w-full';
+    toast.innerHTML = `
+      <span>${escapeHtml(message)}</span>
+      <button type="button" class="flex-shrink-0 font-title font-medium text-honey-soft hover:text-honey px-3 py-1.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey-soft focus-visible:ring-offset-2 focus-visible:ring-offset-cocoa">실행취소</button>
+    `;
+    region.appendChild(toast);
+
+    let settled = false;
+    const undoBtn = toast.querySelector('button');
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      toast.remove();
+      onExpire();
+    }, durationMs);
+
+    undoBtn.addEventListener('click', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      toast.remove();
+      onUndo();
+    });
   }
 
   // 담은 가게가 하나 이상 있을 때 목록 맨 위에 보여주는 검색 유도 문구 —
