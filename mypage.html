@@ -282,6 +282,19 @@
     return div.innerHTML;
   }
 
+  // ⚠️ index.html "맞춤 추천" 캐시 무효화: index.html은 가장 자주 담은
+  // 카테고리를 mb_personalized_places_v4:<userId> 키로 6시간 localStorage에
+  // 캐싱한다(search.html의 담기/취소도 동일한 이유로 이 키를 지운다). 여기서
+  // 삭제해도 그 캐시는 저절로 안 지워지므로, 삭제로 1위 카테고리가 바뀌어도
+  // index.html이 최대 6시간 동안 예전 추천을 계속 보여줄 수 있다.
+  function invalidatePersonalizedCache(userId){
+    try {
+      localStorage.removeItem('mb_personalized_places_v4:' + userId);
+    } catch (err) {
+      // localStorage 접근 불가(프라이빗 모드 등) — 애초에 캐시도 안 쓰였을 테니 무시
+    }
+  }
+
   function formatDate(iso){
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '';
@@ -417,6 +430,8 @@
           .delete()
           .eq('id', row.id);
         if (error) throw error;
+        const user = await window.MatbabAuth.getUser();
+        if (user) invalidatePersonalizedCache(user.id);
         card.remove(); // 목록에서도 즉시 제거 — "목록과 표 둘 다에서 지워짐"
         if (!content.querySelector('article')) renderEmptyState();
       } catch (err) {

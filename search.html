@@ -762,7 +762,22 @@
   // savedPlaceIds는 "현재 로그인한 사용자가 담은 가게" 캐시 하나뿐이라,
   // 로그인/로그아웃이 일어나면 통째로 다시 채우고 화면의 모든 담기 버튼을
   // 다시 동기화한다(개별 카드마다 서버에 물어보지 않는다).
+  //
+  // ⚠️ index.html "맞춤 추천" 캐시 무효화: index.html은 가장 자주 담은
+  // 카테고리를 mb_personalized_places_v4:<userId> 키로 6시간 localStorage에
+  // 캐싱한다. 여기서 담기/취소를 해도 그 캐시는 저절로 안 지워지므로, 두고
+  // 오면 index.html이 최신 저장 내역과 다른(예: 방금 많이 담은 카테고리가
+  // 아니라 예전에 계산된 카테고리) 추천을 최대 6시간 동안 계속 보여준다 —
+  // 그래서 담기/취소가 성공할 때마다 여기서 직접 그 키를 지운다.
   // ============================================================
+  function invalidatePersonalizedCache(userId){
+    try {
+      localStorage.removeItem('mb_personalized_places_v4:' + userId);
+    } catch (err) {
+      // localStorage 접근 불가(프라이빗 모드 등) — 애초에 캐시도 안 쓰였을 테니 무시
+    }
+  }
+
   function applySaveButtonVisual(btn, saved){
     btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
     btn.setAttribute('aria-label', saved ? '담김 취소' : '담기');
@@ -899,6 +914,7 @@
             if (error && error.code !== '23505') throw error;
             savedPlaceIds.add(placeId);
           }
+          invalidatePersonalizedCache(user.id);
           applySaveButtonVisual(saveBtn, savedPlaceIds.has(placeId));
         } catch (err) {
           console.error('담기 처리에 실패했어요', err);
