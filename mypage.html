@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>마이페이지 — 맛밥</title>
+<meta name="description" content="내가 담은 맛집을 모아 볼 수 있어요." />
+
+<!--
+  ============================================================================
+  mypage.html — "내가 담은 맛집" 마이페이지
+  ============================================================================
+  search.html에서 담은 가게(Supabase saved_places 테이블, RLS로 본인 행만
+  조회/삭제 가능)를 카드 목록으로 보여준다. 로그인 여부는 window.MatbabAuth
+  (js/auth.js, index.html·search.html과 공용)로만 확인하고, 로그인 상태가
+  바뀔 때마다(다른 탭에서 로그인/로그아웃해도) onChange 콜백 하나로 화면을
+  다시 그린다 — search.html의 refreshSavedPlaceIds()와 동일한 패턴.
+
+  데이터 조회는 select('*') 하나뿐이고 user_id로 따로 거르지 않는다 — RLS
+  정책이 "본인 행만 select 가능"을 이미 강제하므로 애플리케이션 코드에서
+  중복으로 필터링하지 않는다. 정렬(최근 담은 순)만 order()로 DB에 위임한다.
+
+  이 페이지는 index.html/search.html과 같은 Tailwind 팔레트/토큰, 폰트,
+  헤더·카드 마크업 톤을 그대로 재사용해 디자인을 통일했다.
+  ============================================================================
+-->
+
+<!-- Pretendard (본문) -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
+
+<!-- Tailwind CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          honey: '#E9A227',
+          'amber-deep': '#C9821A',
+          'honey-soft': '#FBE3B4',
+          cream: '#FFFCF5',
+          ivory: '#F7F0E3',
+          wheat: '#D9C6A5',
+          bark: '#7A6A57',
+          cocoa: '#2E2620',
+          blueberry: '#35566B',
+          'slate-mist': '#B9CAD4',
+          ash: '#9B948A',
+          'honey-ink': '#9C6410',
+        },
+        fontFamily: {
+          title: ['GmarketSans', 'Pretendard', 'sans-serif'],
+          body: ['Pretendard', '-apple-system', 'sans-serif'],
+        },
+        borderRadius: { card: '16px', img: '12px', control: '10px' },
+        boxShadow: {
+          xs: '0 1px 2px rgba(74,59,42,0.05)',
+          card: '0 2px 6px rgba(74,59,42,0.05)',
+          hover: '0 16px 32px rgba(74,59,42,0.14)',
+          search: '0 6px 20px rgba(74,59,42,0.10)',
+        },
+        maxWidth: { content: '1280px' },
+      },
+    },
+  }
+</script>
+
+<!-- Gmarket Sans (제목 전용, 눈누 CDN) -->
+<style>
+  @font-face{
+    font-family:'GmarketSans';
+    font-weight:700;
+    src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2001@1.1/GmarketSansBold.woff') format('woff');
+    font-display:swap;
+  }
+  @font-face{
+    font-family:'GmarketSans';
+    font-weight:500;
+    src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2001@1.1/GmarketSansMedium.woff') format('woff');
+    font-display:swap;
+  }
+
+  body{ font-family:'Pretendard', -apple-system, sans-serif; word-break: keep-all; }
+
+  /* ===== 로딩 스켈레톤 ===== */
+  .skeleton{ background-color:#F1E7D3; border-radius:8px; }
+  .skeleton-pulse{ animation: skeleton-pulse 1.4s ease-in-out infinite; }
+  @keyframes skeleton-pulse{ 0%, 100%{ opacity:1; } 50%{ opacity:.45; } }
+
+  /* ===== 모션 최소화 사용자 대응 (prefers-reduced-motion) ===== */
+  @media (prefers-reduced-motion: reduce){
+    *, *::before, *::after{
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+    .skeleton-pulse{ opacity: .7; }
+  }
+</style>
+</head>
+<body class="bg-cream text-cocoa">
+
+  <!-- ============================================================ -->
+  <!-- 헤더 -->
+  <!-- ============================================================ -->
+  <header class="sticky top-0 z-40 bg-cream/90 backdrop-blur-sm border-b border-wheat/50">
+    <div class="max-w-content mx-auto px-4 md:px-6 py-6 md:py-10">
+      <div class="flex items-center justify-between mb-6">
+        <a href="index.html" class="inline-block font-title font-bold text-lg text-cocoa rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 focus-visible:ring-offset-cream">맛밥</a>
+        <div id="mb-auth-slot" data-mb-auth-slot></div>
+      </div>
+      <h1 class="font-title font-bold text-2xl md:text-[32px] tracking-[-0.01em] text-cocoa mb-2">
+        마이페이지
+      </h1>
+      <p class="text-sm text-bark">내가 담은 맛집을 모아 볼 수 있어요.</p>
+    </div>
+  </header>
+
+  <!-- ============================================================ -->
+  <!-- 담은 가게 목록 영역 -->
+  <!-- ============================================================ -->
+  <main class="bg-ivory min-h-[50vh]">
+    <div class="max-w-content mx-auto px-4 md:px-6 py-12 md:py-20">
+      <div id="mypage-content" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-8"></div>
+    </div>
+  </main>
+
+  <footer class="bg-cocoa text-cream">
+    <div class="max-w-content mx-auto px-4 md:px-6 py-10 flex items-center justify-between gap-6">
+      <a href="index.html" class="text-sm hover:text-honey-soft transition-colors duration-200 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey-soft focus-visible:ring-offset-2 focus-visible:ring-offset-cocoa">← 맛밥 홈으로</a>
+      <span class="text-xs text-slate-mist">담은 맛집은 로그인 계정별로 안전하게 보관돼요</span>
+    </div>
+  </footer>
+
+<!-- Lucide 아이콘 -->
+<script src="https://unpkg.com/lucide@latest"></script>
+
+<!-- Supabase 로그인/회원가입 (index.html, search.html 공용 — js/auth.js) -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/auth.js"></script>
+
+<script>
+(function(){
+  // 카카오 장소 상세 페이지 — kakao_place_id만 있으면 안정적으로 조립 가능한
+  // 공개 URL 패턴(search.html이 쓰는 place.place_url과 달리 saved_places에는
+  // 전체 URL을 저장해두지 않았으므로 여기서 재구성한다).
+  const KAKAO_PLACE_URL_PREFIX = 'https://place.map.kakao.com/';
+
+  const content = document.getElementById('mypage-content');
+
+  function escapeHtml(str){
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  function formatDate(iso){
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
+  }
+
+  // search.html의 centeredStateBlock()과 같은 톤 — 아이콘 + 제목/설명 +
+  // (선택) 액션 버튼. 부모가 grid 컨테이너이므로 col-span-full로 한 줄 전체를 쓴다.
+  function centeredStateBlock({ icon, iconClass, title, desc }){
+    const wrap = document.createElement('div');
+    wrap.className = 'col-span-full flex flex-col items-center justify-center text-center py-16 px-4';
+    wrap.innerHTML = `
+      <i data-lucide="${icon}" class="w-10 h-10 ${iconClass || 'text-bark/50'} mb-4" aria-hidden="true"></i>
+      ${title ? `<p class="font-title font-medium text-lg text-cocoa mb-1">${escapeHtml(title)}</p>` : ''}
+      ${desc ? `<p class="text-sm text-bark max-w-sm mb-5">${escapeHtml(desc)}</p>` : ''}
+    `;
+    return wrap;
+  }
+
+  function renderLoading(){
+    content.innerHTML = '';
+    content.setAttribute('aria-busy', 'true');
+    for (let i = 0; i < 3; i++) {
+      const card = document.createElement('div');
+      card.className = 'bg-white rounded-card shadow-card p-6 flex flex-col gap-3';
+      card.setAttribute('aria-hidden', 'true');
+      card.innerHTML = `
+        <div class="skeleton skeleton-pulse h-5 w-20 rounded-full"></div>
+        <div class="skeleton skeleton-pulse h-5 w-3/4"></div>
+        <div class="flex flex-col gap-2 mt-1">
+          <div class="skeleton skeleton-pulse h-4 w-full"></div>
+          <div class="skeleton skeleton-pulse h-4 w-1/2"></div>
+        </div>
+      `;
+      content.appendChild(card);
+    }
+  }
+
+  function renderLoginRequired(){
+    content.innerHTML = '';
+    content.removeAttribute('aria-busy');
+    const block = centeredStateBlock({
+      icon: 'lock',
+      title: '로그인하면 볼 수 있어요',
+      desc: '담은 맛집은 로그인한 계정별로 저장돼요.',
+    });
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'h-11 px-6 rounded-full bg-honey text-cocoa font-title font-medium text-sm hover:bg-amber-deep transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 focus-visible:ring-offset-ivory';
+    btn.textContent = '로그인';
+    btn.addEventListener('click', () => window.MatbabAuth.openLoginModal('로그인하면 담은 맛집을 볼 수 있어요'));
+    block.appendChild(btn);
+    content.appendChild(block);
+    if (window.lucide) lucide.createIcons();
+  }
+
+  function renderEmptyState(){
+    content.innerHTML = '';
+    content.removeAttribute('aria-busy');
+    const block = centeredStateBlock({
+      icon: 'utensils',
+      title: '아직 담은 맛집이 없어요',
+      desc: '검색하러 가 볼까요?',
+    });
+    const link = document.createElement('a');
+    link.href = 'search.html';
+    link.className = 'inline-flex h-11 px-6 items-center rounded-full bg-honey text-cocoa font-title font-medium text-sm hover:bg-amber-deep transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2 focus-visible:ring-offset-ivory';
+    link.textContent = '검색하러 가기';
+    block.appendChild(link);
+    content.appendChild(block);
+    if (window.lucide) lucide.createIcons();
+  }
+
+  function renderErrorState(){
+    content.innerHTML = '';
+    content.removeAttribute('aria-busy');
+    content.appendChild(centeredStateBlock({
+      icon: 'alert-triangle',
+      iconClass: 'text-blueberry/70',
+      title: '목록을 불러오지 못했어요',
+      desc: '잠시 후 다시 시도해주세요.',
+    }));
+    if (window.lucide) lucide.createIcons();
+  }
+
+  // search.html의 place-card와 같은 톤 — 다만 클릭해도 모달이 열리지 않는
+  // 단순 정보 카드이고, 우상단 버튼은 담기 토글이 아니라 삭제 단발 동작이다.
+  function savedPlaceCard(row){
+    const card = document.createElement('article');
+    card.className = 'relative bg-white rounded-card shadow-card p-6 flex flex-col gap-3';
+
+    const category = row.category ? row.category.split(' > ').pop() : '카테고리 정보 없음';
+    const kakaoUrl = row.kakao_place_id
+      ? `${KAKAO_PLACE_URL_PREFIX}${encodeURIComponent(row.kakao_place_id)}`
+      : null;
+
+    card.innerHTML = `
+      <button type="button" data-delete-btn aria-label="삭제" class="absolute top-4 right-4 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-cream text-bark hover:bg-honey-soft/40 hover:text-cocoa transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2">
+        <i data-lucide="trash-2" class="w-4 h-4 pointer-events-none" aria-hidden="true"></i>
+      </button>
+      <div class="pr-10">
+        <span class="inline-block bg-ivory text-bark text-xs font-medium rounded-full px-3 py-1 mb-3">${escapeHtml(category)}</span>
+        <h3 class="font-title font-medium text-[17px] md:text-[19px] leading-[1.35] text-cocoa">${escapeHtml(row.place_name || '이름 정보 없음')}</h3>
+      </div>
+      <div class="flex flex-col gap-2 text-[15px] text-cocoa">
+        <p class="flex items-start gap-2">
+          <i data-lucide="map-pin" class="w-4 h-4 text-bark flex-shrink-0 mt-0.5" aria-hidden="true"></i>
+          <span>${escapeHtml(row.address || '주소 정보 없음')}</span>
+        </p>
+        <p class="flex items-center gap-2">
+          <i data-lucide="calendar" class="w-4 h-4 text-bark flex-shrink-0" aria-hidden="true"></i>
+          <span>${escapeHtml(formatDate(row.created_at))} 담음</span>
+        </p>
+      </div>
+      ${kakaoUrl ? `
+      <div class="pt-3 mt-1 border-t border-wheat/60">
+        <a href="${kakaoUrl}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-sm font-medium text-blueberry hover:text-cocoa transition-colors duration-200 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey focus-visible:ring-offset-2">
+          카카오맵에서 보기 <span aria-hidden="true">→</span>
+        </a>
+      </div>` : ''}
+    `;
+
+    const deleteBtn = card.querySelector('[data-delete-btn]');
+    deleteBtn.addEventListener('click', async () => {
+      if (deleteBtn.disabled) return;
+      deleteBtn.disabled = true;
+      try {
+        // id(기본키) 하나로만 특정 — RLS가 소유권을 이미 강제하므로 user_id를
+        // 다시 확인할 필요가 없다(다른 사람 행은 애초에 select도 delete도 안 됨).
+        const { error } = await window.MatbabAuth.client
+          .from('saved_places')
+          .delete()
+          .eq('id', row.id);
+        if (error) throw error;
+        card.remove(); // 목록에서도 즉시 제거 — "목록과 표 둘 다에서 지워짐"
+        if (!content.querySelector('article')) renderEmptyState();
+      } catch (err) {
+        console.error('삭제에 실패했어요', err);
+        deleteBtn.disabled = false;
+      }
+    });
+
+    return card;
+  }
+
+  function renderSavedPlaces(rows){
+    content.innerHTML = '';
+    content.removeAttribute('aria-busy');
+    rows.forEach((row) => content.appendChild(savedPlaceCard(row)));
+    if (window.lucide) lucide.createIcons();
+  }
+
+  async function renderMyPage(user){
+    if (!user) { renderLoginRequired(); return; }
+    renderLoading();
+    try {
+      // user_id로 따로 거르지 않는다 — saved_places의 RLS select 정책이
+      // "본인 행만" 이미 강제하므로 여기서 중복 필터링하지 않는다.
+      // 정렬만 최근 담은 순으로 DB에 맡긴다.
+      const { data, error } = await window.MatbabAuth.client
+        .from('saved_places')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      if (!data || data.length === 0) renderEmptyState();
+      else renderSavedPlaces(data);
+    } catch (err) {
+      console.error('담은 가게 목록을 불러오지 못했어요', err);
+      renderErrorState();
+    }
+  }
+
+  if (window.lucide) lucide.createIcons(); // 헤더 등 정적 마크업부터 먼저 렌더링
+
+  // onChange는 등록 즉시 현재 세션으로 한 번 호출되고(INITIAL_SESSION), 이후
+  // 로그인/로그아웃 때도 자동으로 다시 호출된다 — search.html의
+  // refreshSavedPlaceIds() 훅과 동일한 패턴이라 별도 초기 호출이 필요 없다.
+  window.MatbabAuth.onChange((user) => renderMyPage(user));
+})();
+</script>
+
+</body>
+</html>
