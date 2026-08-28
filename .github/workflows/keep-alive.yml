@@ -1,0 +1,23 @@
+name: Supabase Keep Alive
+
+# Supabase 무료 티어 프로젝트는 API 요청이 일정 기간(약 7일) 없으면 자동 일시정지된다.
+# 이 저장소는 정적 페이지가 브라우저에서 직접 Supabase에 붙는 구조라 별도 서버가 없으므로,
+# 3일마다 아무 테이블이나 1행 조회해서 "활동"을 만들어 자동 일시정지를 막는다.
+
+on:
+  schedule:
+    - cron: '0 0 */3 * *' # 매 3일마다 UTC 00:00 (월경계에서 1~2일로 짧아질 수 있으나 목적상 무방)
+  workflow_dispatch: # Actions 탭에서 수동 실행해 바로 테스트하기 위함
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query one row to keep Supabase project awake
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          curl -sf "${SUPABASE_URL}/rest/v1/saved_places?select=id&limit=1" \
+            -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_PUBLISHABLE_KEY}"
